@@ -8,7 +8,7 @@
 Applicazione desktop nativa per Linux dedicata alla gestione della **Carta
 d'Identità Elettronica italiana (CIE 3.0)**, alla **firma digitale** conforme
 eIDAS e alla **verifica dei documenti firmati**, basata su **PySide6 (Qt6)** e
-sulla libreria nativa `libopencie-pkcs11`.
+sulla libreria nativa ![libopencie-pkcs11](https://github.com/M0Rf30/opencie-pkcs11).
 
 ---
 
