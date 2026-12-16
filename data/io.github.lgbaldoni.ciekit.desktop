@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=CIEKit
+GenericName=Firma Digitale e Gestione CIE
+Comment=Firma digitale (CAdES, PAdES, XAdES), verifica e gestione della Carta d'Identità Elettronica (CIE 3.0)
+Exec=ciekit %F
+Icon=io.github.lgbaldoni.opencie
+Terminal=false
+Categories=Office;Utility;Security;
+Keywords=CIE;eID;Firma Digitale;PAdES;CAdES;XAdES;Smartcard;
+MimeType=application/pkcs7-mime;application/x-pkcs7-mime;application/pdf;application/xml;
+StartupNotify=true

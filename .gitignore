@@ -1,0 +1,20 @@
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Packaging / Build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+
+# Ambienti virtuali & IDE
+.venv/
+venv/
+.idea/
+.vscode/
+*.swp
+*~
