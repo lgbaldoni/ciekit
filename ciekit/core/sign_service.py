@@ -5,6 +5,19 @@ from typing import Callable, Optional
 from opencie_pkcs11 import cie
 from opencie_pkcs11.pkcs11 import PKCS11Error
 
+from ciekit.core.errors import describe
+from ciekit.core.formats import SignFormat
+
+# REVOCATION_STATUS_* di libopencie-pkcs11
+REVOCATION_LABELS = {
+    0: "non revocato",
+    1: "revocato",
+    2: "sospeso",
+    3: "stato sconosciuto",
+    4: "revoca non verificata",
+}
+
+
 @dataclass
 class SignatureDetail:
     index: int
@@ -15,12 +28,17 @@ class SignatureDetail:
     is_cert_valid: bool
     revocation_status: int
 
+    @property
+    def revocation_label(self) -> str:
+        return REVOCATION_LABELS.get(self.revocation_status, f"stato {self.revocation_status}")
+
+
 class SignService:
     def sign_document(
         self,
         in_file: str,
         out_file: str,
-        sig_type: str,
+        fmt: SignFormat,
         pin: str,
         pan: str,
         page: int = 0,
@@ -31,10 +49,7 @@ class SignService:
         image_data: bytes | None = None,
         on_progress: Optional[Callable[[int, str], None]] = None,
     ) -> str:
-        """
-        Firma un documento con la CIE.
-        sig_type: 'CAdES' (.p7m), 'PAdES' (.pdf), 'XAdES' (.xml)
-        """
+        """Firma un documento con la CIE. page è 0-based; x, y, w, h sono frazioni della pagina."""
         if not Path(in_file).is_file():
             raise FileNotFoundError(f"File non trovato: {in_file}")
         if not pin.isdigit() or len(pin) != 8:
@@ -42,14 +57,10 @@ class SignService:
         if not pan:
             raise ValueError("Seleziona una CIE abbinata prima di firmare.")
 
-        def _prog_cb(pct: int, msg: str):
-            if on_progress:
-                on_progress(pct, msg)
-
         try:
             cie.sign(
                 in_file=in_file,
-                sig_type=sig_type,
+                sig_type=fmt.lib_type,
                 pin=pin,
                 pan=pan,
                 page=page,
@@ -59,34 +70,23 @@ class SignService:
                 h=h,
                 image_data=image_data,
                 out_file=out_file,
-                progress=_prog_cb if on_progress else None,
+                progress=on_progress,
             )
-            return out_file
         except PKCS11Error as exc:
-            attempts = getattr(exc, "attempts", None)
-            if attempts is not None:
-                raise RuntimeError(f"PIN errato. Tentativi rimasti: {attempts}") from exc
-            raise RuntimeError(f"Errore durante la firma ({sig_type}): {exc}") from exc
+            raise describe(f"Firma {fmt.label} fallita", exc) from exc
+        return out_file
 
-    def apply_timestamp(
+    def create_timestamp_token(
         self,
         in_file: str,
         tsa_url: str,
-        out_token_path: str = "",
+        out_token_path: str,
         tsa_username: str | None = None,
         tsa_password: str | None = None,
-        on_progress: Optional[Callable[[int, str], None]] = None,
     ) -> str:
-        """Applica una marca temporale RFC 3161 (es. http://freetsa.org)."""
-        if not Path(in_file).is_file():
-            raise FileNotFoundError(f"File non trovato: {in_file}")
+        """Richiede una marca temporale RFC 3161 per in_file e salva il token in out_token_path."""
         if not tsa_url.strip():
-            raise ValueError("Inserisci l'URL del server TSA (es. http://freetsa.org).")
-
-        def _prog_cb(pct: int, msg: str):
-            if on_progress:
-                on_progress(pct, msg)
-
+            raise ValueError("Inserisci l'URL del server TSA (es. https://freetsa.org/tsr).")
         try:
             cie.timestamp(
                 in_file=in_file,
@@ -94,11 +94,10 @@ class SignService:
                 tsa_username=tsa_username or None,
                 tsa_password=tsa_password or None,
                 out_token_path=out_token_path,
-                progress=_prog_cb if on_progress else None,
             )
-            return out_token_path or in_file
         except PKCS11Error as exc:
-            raise RuntimeError(f"Errore marcatura temporale: {exc}") from exc
+            raise RuntimeError(f"Marca temporale fallita: {exc}") from exc
+        return out_token_path
 
     def verify_document(
         self,
@@ -107,24 +106,17 @@ class SignService:
         proxy_port: int = 0,
         usr_pass: str | None = None,
     ) -> list[SignatureDetail]:
-        """
-        Verifica le firme digitali presenti nel file (PAdES, CAdES, XAdES)
-        e controlla la catena di certificazione e revoca (OCSP/CRL).
-        """
+        """Verifica le firme (PAdES, CAdES, XAdES) e lo stato di revoca (OCSP/CRL)."""
         if not Path(in_file).is_file():
             raise FileNotFoundError(f"File non trovato: {in_file}")
 
         try:
-            rv = cie.verify(
+            count = cie.verify(
                 in_file=in_file,
                 proxy_addr=proxy_addr or None,
                 proxy_port=proxy_port if proxy_addr else 0,
                 usr_pass=usr_pass or None,
             )
-            count = cie.get_sign_count()
-            if rv != count:
-                raise RuntimeError(f"Verifica fallita (codice {rv}).")
-
             results: list[SignatureDetail] = []
             for idx in range(count):
                 info = cie.get_verify_info(idx)
@@ -135,9 +127,9 @@ class SignService:
                         holder=holder,
                         signing_time=info.signing_time or "N/D",
                         issuer=info.cadn or "N/D",
-                        is_sign_valid=bool(info.is_sign_valid),
-                        is_cert_valid=bool(info.is_cert_valid),
-                        revocation_status=int(info.cert_revoc_status),
+                        is_sign_valid=info.is_sign_valid,
+                        is_cert_valid=info.is_cert_valid,
+                        revocation_status=info.cert_revoc_status,
                     )
                 )
             return results

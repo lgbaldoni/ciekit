@@ -91,13 +91,14 @@ class PdfSignaturePickerDialog(QDialog):
         self.resize(680, 760)
 
         self.doc = QPdfDocument(self)
-        self.doc.load(pdf_path)
+        self.load_failed = self.doc.load(pdf_path) != QPdfDocument.Error.None_ or self.doc.pageCount() <= 0
 
         self.selected_page = 0
-        self.selected_coords = (0.05, 0.05, 0.30, 0.08)
+        self.selected_coords: tuple[float, float, float, float] | None = None
 
         self._setup_ui()
-        self._render_page(0)
+        if not self.load_failed:
+            self._render_page(0)
 
     def _setup_ui(self):
         root = QVBoxLayout(self)
@@ -131,25 +132,24 @@ class PdfSignaturePickerDialog(QDialog):
         scroll.setWidget(self.canvas)
         root.addWidget(scroll, 1)
 
-        self.lbl_coords = QLabel("Coordinate (frazioni PDF): x=0.05, y=0.05, w=0.30, h=0.08")
+        self.lbl_coords = QLabel("Nessun riquadro selezionato.")
         root.addWidget(self.lbl_coords)
 
         # Conferma / Annulla
         btns = QHBoxLayout()
         btn_cancel = QPushButton("Annulla")
         btn_cancel.clicked.connect(self.reject)
-        btn_ok = QPushButton("Conferma Posizione")
-        btn_ok.setObjectName("primaryBtn")
-        btn_ok.clicked.connect(self.accept)
+        self.btn_ok = QPushButton("Conferma Posizione")
+        self.btn_ok.setObjectName("primaryBtn")
+        self.btn_ok.setEnabled(False)
+        self.btn_ok.clicked.connect(self.accept)
         btns.addStretch()
         btns.addWidget(btn_cancel)
-        btns.addWidget(btn_ok)
+        btns.addWidget(self.btn_ok)
         root.addLayout(btns)
 
     def _render_page(self, page_idx: int):
         total = self.doc.pageCount()
-        if total <= 0:
-            return
         self.selected_page = max(0, min(total - 1, page_idx))
         self.lbl_page.setText(f"Pagina {self.selected_page + 1} di {total}")
         self.btn_prev.setEnabled(self.selected_page > 0)
@@ -163,8 +163,20 @@ class PdfSignaturePickerDialog(QDialog):
         image = self.doc.render(self.selected_page, img_size)
         self.canvas.setPixmap(QPixmap.fromImage(image))
         self.canvas.clear_selection()
+        self.selected_coords = None
+        self.btn_ok.setEnabled(False)
+        self.lbl_coords.setText("Nessun riquadro selezionato.")
 
     def _on_selection(self, coords: tuple):
         self.selected_coords = coords
+        self.btn_ok.setEnabled(True)
         x, y, w, h = coords
         self.lbl_coords.setText(f"Coordinate selezionate: Pagina {self.selected_page + 1} | x={x}, y={y}, w={w}, h={h}")
+
+
+def pdf_page_count(path: str) -> int:
+    """Numero di pagine del PDF, 0 se non leggibile."""
+    doc = QPdfDocument()
+    if doc.load(path) != QPdfDocument.Error.None_:
+        return 0
+    return doc.pageCount()

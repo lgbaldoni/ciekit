@@ -1,12 +1,55 @@
+import keyring
+from keyring.errors import KeyringError, PasswordDeleteError
 from PySide6.QtCore import QSettings
+
+from ciekit.app_info import APP_ID
+
+DEFAULT_TSA_URL = "https://freetsa.org/tsr"
+
+# Chiavi salvate nel portachiavi (Secret Service), mai in chiaro su disco.
+_SECRET_KEYS = ("tsa/password", "proxy/auth")
+
 
 class AppSettings:
     def __init__(self):
         self._s = QSettings("CIEKit", "ciekit")
+        self._migrate_plaintext_secrets()
+
+    def _migrate_plaintext_secrets(self):
+        """Sposta nel portachiavi i segreti salvati in chiaro dalle versioni <= 0.2.2."""
+        for key in _SECRET_KEYS:
+            legacy = self._s.value(key)
+            if legacy is None:
+                continue
+            try:
+                self._set_secret(key, str(legacy))
+            except KeyringError:
+                continue  # resta leggibile da _get_secret finché il portachiavi non è disponibile
+            self._s.remove(key)
+
+    def _get_secret(self, key: str) -> str:
+        try:
+            value = keyring.get_password(APP_ID, key)
+        except KeyringError:
+            value = None
+        if value is None:
+            return str(self._s.value(key, ""))
+        return value
+
+    @staticmethod
+    def _set_secret(key: str, value: str):
+        """Solleva KeyringError se il portachiavi non è disponibile."""
+        if value:
+            keyring.set_password(APP_ID, key, value)
+            return
+        try:
+            keyring.delete_password(APP_ID, key)
+        except PasswordDeleteError:
+            pass
 
     @property
     def tsa_url(self) -> str:
-        return str(self._s.value("tsa/url", "https://freetsa.org"))
+        return str(self._s.value("tsa/url", DEFAULT_TSA_URL))
 
     @tsa_url.setter
     def tsa_url(self, val: str):
@@ -22,11 +65,12 @@ class AppSettings:
 
     @property
     def tsa_password(self) -> str:
-        return str(self._s.value("tsa/password", ""))
+        return self._get_secret("tsa/password")
 
     @tsa_password.setter
     def tsa_password(self, val: str):
-        self._s.setValue("tsa/password", val)
+        self._set_secret("tsa/password", val)
+        self._s.remove("tsa/password")
 
     @property
     def proxy_enabled(self) -> bool:
@@ -54,8 +98,9 @@ class AppSettings:
 
     @property
     def proxy_auth(self) -> str:
-        return str(self._s.value("proxy/auth", ""))
+        return self._get_secret("proxy/auth")
 
     @proxy_auth.setter
     def proxy_auth(self, val: str):
-        self._s.setValue("proxy/auth", val.strip())
+        self._set_secret("proxy/auth", val.strip())
+        self._s.remove("proxy/auth")

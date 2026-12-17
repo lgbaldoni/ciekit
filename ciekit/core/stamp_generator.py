@@ -32,7 +32,8 @@ def generate_default_stamp_png(holder_name: str, fiscal_code: str, include_date:
 
     painter.setPen(QColor("#0e2f44"))
     painter.setFont(QFont("Sans Serif", 13, QFont.Bold))
-    painter.drawText(QRectF(42, 42, width - 54, 30), Qt.AlignLeft | Qt.AlignVCenter, holder_name.upper())
+    name = painter.fontMetrics().elidedText(holder_name.upper(), Qt.ElideRight, width - 54)
+    painter.drawText(QRectF(42, 42, width - 54, 30), Qt.AlignLeft | Qt.AlignVCenter, name)
 
     painter.setPen(QColor("#2c3e50"))
     painter.setFont(QFont("Monospace", 10))

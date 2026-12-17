@@ -1,9 +1,11 @@
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout,
-    QPushButton, QLabel, QMessageBox,
-    QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView
+    QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
+
 from ciekit.ui.drop_zone import FileDropZone
+from ciekit.ui.theme import status_qss
+
 
 class VerifyWidget(QWidget):
     def __init__(self, sign_service, card_thread, settings):
@@ -40,19 +42,21 @@ class VerifyWidget(QWidget):
 
         # Banner esito complessivo
         self.summary_label = QLabel("Nessun documento verificato.")
-        self.summary_label.setStyleSheet(
-            "padding: 8px; border-radius: 5px; background: #2b2b2b; color: #eee; font-weight: bold;"
-        )
+        self.summary_label.setStyleSheet(status_qss("neutral"))
         root.addWidget(self.summary_label)
 
         # Tabella firmatari
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels([
-            "Firmatario", "Data Firma", "Ente Certificatore", "Firma Valida", "Certificato / OCSP"
+            "Firmatario", "Data Firma", "Ente Certificatore", "Firma Valida", "Certificato / Revoca"
         ])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         root.addWidget(self.table, 1)
+
+    def _set_summary(self, text: str, kind: str):
+        self.summary_label.setText(text)
+        self.summary_label.setStyleSheet(status_qss(kind))
 
     def _on_file_chosen(self, path: str):
         self.btn_extract.setEnabled(path.lower().endswith(".p7m"))
@@ -63,21 +67,16 @@ class VerifyWidget(QWidget):
             QMessageBox.warning(self, "File mancante", "Trascina o seleziona prima un documento da verificare.")
             return
 
-        self.setEnabled(False)
-        self.summary_label.setText("Verifica firme e controllo revoca OCSP/CRL in corso...")
-        self.summary_label.setStyleSheet(
-            "padding: 8px; border-radius: 5px; background: #0d47a1; color: #e3f2fd; font-weight: bold;"
-        )
+        proxy = {}
+        if self.settings.proxy_enabled and self.settings.proxy_addr:
+            proxy = {
+                "proxy_addr": self.settings.proxy_addr,
+                "proxy_port": self.settings.proxy_port,
+                "usr_pass": self.settings.proxy_auth or None,
+            }
 
-        def job():
-            if self.settings.proxy_enabled and self.settings.proxy_addr:
-                return self.sign_service.verify_document(
-                    in_file,
-                    proxy_addr=self.settings.proxy_addr,
-                    proxy_port=self.settings.proxy_port,
-                    usr_pass=self.settings.proxy_auth or None,
-                )
-            return self.sign_service.verify_document(in_file)
+        self.setEnabled(False)
+        self._set_summary("Verifica firme e controllo revoca OCSP/CRL in corso...", "info")
 
         def done(results):
             self.setEnabled(True)
@@ -86,34 +85,21 @@ class VerifyWidget(QWidget):
         def err(msg):
             self.setEnabled(True)
             self.table.setRowCount(0)
-            self.summary_label.setText("Verifica fallita")
-            self.summary_label.setStyleSheet(
-                "padding: 8px; border-radius: 5px; background: #5a1a1a; color: #f8d7da; font-weight: bold;"
-            )
+            self._set_summary("Verifica fallita", "error")
             QMessageBox.critical(self, "Errore Verifica", msg)
 
-        self.card_thread.submit(job, on_done=done, on_error=err)
+        self.card_thread.submit(lambda: self.sign_service.verify_document(in_file, **proxy), on_done=done, on_error=err)
 
     def _populate_results(self, results):
         self.table.setRowCount(0)
         if not results:
-            self.summary_label.setText("Nessuna firma digitale trovata nel documento.")
-            self.summary_label.setStyleSheet(
-                "padding: 8px; border-radius: 5px; background: #5a421a; color: #fff3cd; font-weight: bold;"
-            )
+            self._set_summary("Nessuna firma digitale trovata nel documento.", "warn")
             return
 
-        all_valid = all(r.is_sign_valid and r.is_cert_valid for r in results)
-        if all_valid:
-            self.summary_label.setText(f"Documento VALIDO ({len(results)} firme verificate)")
-            self.summary_label.setStyleSheet(
-                "padding: 8px; border-radius: 5px; background: #1e4620; color: #d4edda; font-weight: bold;"
-            )
+        if all(r.is_sign_valid and r.is_cert_valid for r in results):
+            self._set_summary(f"Documento VALIDO ({len(results)} firme verificate)", "ok")
         else:
-            self.summary_label.setText("ATTENZIONE: Una o più firme o certificati NON sono validi!")
-            self.summary_label.setStyleSheet(
-                "padding: 8px; border-radius: 5px; background: #5a1a1a; color: #f8d7da; font-weight: bold;"
-            )
+            self._set_summary("ATTENZIONE: Una o più firme o certificati NON sono validi!", "error")
 
         for row_idx, item in enumerate(results):
             self.table.insertRow(row_idx)
@@ -121,8 +107,8 @@ class VerifyWidget(QWidget):
             self.table.setItem(row_idx, 1, QTableWidgetItem(item.signing_time))
             self.table.setItem(row_idx, 2, QTableWidgetItem(item.issuer))
             self.table.setItem(row_idx, 3, QTableWidgetItem("SÌ" if item.is_sign_valid else "NO"))
-            cert_txt = f"Valido (stato: {item.revocation_status})" if item.is_cert_valid else f"Non valido ({item.revocation_status})"
-            self.table.setItem(row_idx, 4, QTableWidgetItem(cert_txt))
+            validity = "Valido" if item.is_cert_valid else "Non valido"
+            self.table.setItem(row_idx, 4, QTableWidgetItem(f"{validity} ({item.revocation_label})"))
 
     def _on_extract_p7m(self):
         in_file = self.drop_zone.current_file()
@@ -138,9 +124,6 @@ class VerifyWidget(QWidget):
 
         self.setEnabled(False)
 
-        def job():
-            return self.sign_service.extract_p7m(in_file, out_file)
-
         def done(saved_path):
             self.setEnabled(True)
             QMessageBox.information(self, "Estrazione completata", f"File estratto salvato in:\n{saved_path}")
@@ -149,4 +132,4 @@ class VerifyWidget(QWidget):
             self.setEnabled(True)
             QMessageBox.critical(self, "Errore Estrazione", msg)
 
-        self.card_thread.submit(job, on_done=done, on_error=err)
+        self.card_thread.submit(lambda: self.sign_service.extract_p7m(in_file, out_file), on_done=done, on_error=err)
