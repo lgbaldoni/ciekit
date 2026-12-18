@@ -1,7 +1,10 @@
+from keyring.errors import KeyringError
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QFormLayout, QGroupBox,
     QLineEdit, QPushButton, QCheckBox, QSpinBox, QMessageBox
 )
+
+from ciekit.core.settings import DEFAULT_TSA_URL
 
 class SettingsWidget(QWidget):
     def __init__(self, settings):
@@ -18,7 +21,7 @@ class SettingsWidget(QWidget):
         tsa_form = QFormLayout(tsa_box)
 
         self.tsa_url_edit = QLineEdit()
-        self.tsa_url_edit.setPlaceholderText("es. https://freetsa.org")
+        self.tsa_url_edit.setPlaceholderText(f"es. {DEFAULT_TSA_URL}")
         self.tsa_user_edit = QLineEdit()
         self.tsa_user_edit.setPlaceholderText("Opzionale")
         self.tsa_pass_edit = QLineEdit()
@@ -80,11 +83,18 @@ class SettingsWidget(QWidget):
     def _on_save(self):
         self.settings.tsa_url = self.tsa_url_edit.text()
         self.settings.tsa_username = self.tsa_user_edit.text()
-        self.settings.tsa_password = self.tsa_pass_edit.text()
-
         self.settings.proxy_enabled = self.chk_proxy.isChecked()
         self.settings.proxy_addr = self.proxy_addr_edit.text()
         self.settings.proxy_port = self.proxy_port_spin.value()
-        self.settings.proxy_auth = self.proxy_auth_edit.text()
+        try:
+            self.settings.tsa_password = self.tsa_pass_edit.text()
+            self.settings.proxy_auth = self.proxy_auth_edit.text()
+        except KeyringError as exc:
+            QMessageBox.critical(
+                self,
+                "Portachiavi non disponibile",
+                f"Le password non sono state salvate: il portachiavi di sistema non è disponibile.\n{exc}",
+            )
+            return
 
         QMessageBox.information(self, "Impostazioni salvate", "Le preferenze sono state salvate correttamente.")

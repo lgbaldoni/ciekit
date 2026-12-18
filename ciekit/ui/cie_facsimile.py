@@ -13,13 +13,12 @@ class CIECardFacsimileWidget(QWidget):
         self._given_name = "-"
         self._fiscal_code = "-"
         self._doc_number = "-"
-        self._pan = "-"
         self._valid_from = "-"
         self._valid_until = "-"
         self._birth_date = ""
         self._sex = ""
         self._card_expiry = ""
-        self._mrz_override: tuple[str, str, str] | None = None
+        self._mrz_lines: tuple[str, str, str] | None = None
         self._photo_image: QImage | None = None
         self._has_data = False
 
@@ -28,13 +27,12 @@ class CIECardFacsimileWidget(QWidget):
         self._surname = details.surname.upper()
         self._fiscal_code = details.fiscal_code.upper()
         self._doc_number = details.document_number.upper()
-        self._pan = details.pan.upper()
         self._valid_from = details.valid_from
         self._valid_until = details.valid_until
         self._birth_date = ""
         self._sex = ""
         self._card_expiry = ""
-        self._mrz_override = None
+        self._mrz_lines = None
         self._photo_image = None
         self._has_data = True
         self.update()
@@ -43,7 +41,7 @@ class CIECardFacsimileWidget(QWidget):
         self._birth_date = dg_data.birth_date
         self._sex = dg_data.sex
         self._card_expiry = dg_data.expiry_date
-        self._mrz_override = dg_data.mrz_lines
+        self._mrz_lines = dg_data.mrz_lines
         if dg_data.photo_png:
             img = QImage.fromData(dg_data.photo_png)
             self._photo_image = img if not img.isNull() else None
@@ -54,13 +52,12 @@ class CIECardFacsimileWidget(QWidget):
         self._given_name = "-"
         self._fiscal_code = "-"
         self._doc_number = "-"
-        self._pan = "-"
         self._valid_from = "-"
         self._valid_until = "-"
         self._birth_date = ""
         self._sex = ""
         self._card_expiry = ""
-        self._mrz_override = None
+        self._mrz_lines = None
         self._photo_image = None
         self._has_data = False
         self.update()
@@ -168,17 +165,13 @@ class CIECardFacsimileWidget(QWidget):
         painter.drawRoundedRect(mrz_rect, 5.0, 5.0)
 
         painter.setPen(QColor("#2c3e50"))
-        painter.setFont(QFont("Monospace", 7.2))
-        if self._mrz_override:
-            mrz_line1, mrz_line2, mrz_line3 = self._mrz_override
+        if self._mrz_lines:
+            painter.setFont(QFont("Monospace", 7.2))
+            for i, line in enumerate(self._mrz_lines):
+                painter.drawText(QRectF(20, h - 51 + i * 12, w - 40, 13), Qt.AlignLeft, line)
         else:
-            mrz_line1 = f"C<ITA{self._doc_number:<25}"[:30].replace(" ", "<")
-            mrz_line2 = f"PAN<{self._pan:<26}"[:30].replace(" ", "<")
-            mrz_line3 = f"{self._surname}<<{self._given_name}".replace(" ", "<")[:30].ljust(30, "<")
-
-        painter.drawText(QRectF(20, h - 51, w - 40, 13), Qt.AlignLeft, mrz_line1)
-        painter.drawText(QRectF(20, h - 39, w - 40, 13), Qt.AlignLeft, mrz_line2)
-        painter.drawText(QRectF(20, h - 27, w - 40, 13), Qt.AlignLeft, mrz_line3)
+            painter.setFont(QFont("Sans Serif", 7, -1, True))
+            painter.drawText(mrz_rect, Qt.AlignCenter, "MRZ disponibile dopo la lettura dei dati dal chip")
 
         # Bordo esterno tessera
         painter.setClipping(False)

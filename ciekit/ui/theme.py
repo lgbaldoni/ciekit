@@ -101,3 +101,20 @@ QProgressBar::chunk {
     border-radius: 4px;
 }
 """
+
+_STATUS_RGB = {
+    "neutral": "127, 127, 127",
+    "info": "61, 174, 233",
+    "ok": "39, 174, 96",
+    "warn": "246, 116, 0",
+    "error": "218, 68, 83",
+}
+
+
+def status_qss(kind: str) -> str:
+    """Stile dei banner di stato, leggibile con tema chiaro e scuro."""
+    rgb = _STATUS_RGB[kind]
+    return (
+        "padding: 8px; border-radius: 5px; font-weight: bold; color: palette(window-text); "
+        f"background: rgba({rgb}, 0.18); border: 1px solid rgba({rgb}, 0.6);"
+    )
